@@ -1,0 +1,30 @@
+﻿TAX INVOICE
+
+Sri Murugan Agro & Provision Mart
+No. 18, Market Road, Coimbatore, Tamil Nadu - 641001
+GSTIN: 33BCHPM2211D1Z9
+PAN: BCHPM2211D
+
+Invoice No: RTL/2026/4521
+Invoice Date: 26/12/2026
+Due Date: 10/01/2027
+Place of Supply: Tamil Nadu (33)
+
+Billed To
+Velan Wholesale Traders
+Coimbatore, Tamil Nadu - 641018
+GSTIN: 33AAEFV3322L1Z6
+
+Reverse Charge: No
+
+Description | HSN | Qty | Unit Price | Discount | GST | Amount
+Premium Basmati Rice 25kg Bag | 1006 | 20 | 1800.00 | 5% | 5% | 34200.00
+Sunflower Cooking Oil 15L Tin | 1512 | 10 | 2200.00 | 10% | 5% | 19800.00
+Toor Dal Premium 10kg Bag | 0713 | 15 | 1200.00 | 5% | 5% | 17100.00
+Refined Sugar 50kg Bag | 1701 | 5 | 1100.00 | 0% | 5% | 5500.00
+
+Taxable Value: 76600.00
+CGST @ 2.5%: 1915.00
+SGST @ 2.5%: 1915.00
+Round Off: -0.10
+Net Payable: 80429.90

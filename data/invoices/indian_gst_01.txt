@@ -1,0 +1,34 @@
+﻿TAX INVOICE
+
+Aarav Industrial Solutions Pvt. Ltd.
+Plot 42, SIPCOT Industrial Park, Sriperumbudur, Tamil Nadu - 602105
+GSTIN: 33AABCA1234F1Z5
+PAN: AABCA1234F
+
+Original for Recipient
+
+Invoice No: AIS/2026-27/104
+Invoice Date: 25/12/2026
+Due Date: 24/01/2027
+Place of Supply: Tamil Nadu (33)
+
+Billed To
+Kaveri Engineering Works
+18, SIDCO Estate, Ambattur, Chennai, Tamil Nadu - 600098
+GSTIN: 33AAFCK5678G1Z2
+
+PO No: KEW/PO/2026/882
+Reverse Charge: No
+
+Description | HSN | Qty | Rate | GST | Amount
+Stainless Steel Hex Bolts M12x50 | 7318 | 25 | 840.00 | 18% | 21000.00
+Hydraulic Pressure Gauge 0-250 Bar | 9026 | 10 | 1450.00 | 18% | 14500.00
+Industrial Ball Valve 2 inch Flanged | 8481 | 8 | 2200.00 | 18% | 17600.00
+PTFE Thread Seal Tape Pack of 20 | 3919 | 15 | 320.00 | 18% | 4800.00
+Synthetic Gear Oil ISO VG 220 | 2710 | 4 | 3800.00 | 18% | 15200.00
+
+Taxable Value: 73100.00
+CGST @ 9%: 6579.00
+SGST @ 9%: 6579.00
+IGST @ 0%: 0.00
+Grand Total: 86258.00

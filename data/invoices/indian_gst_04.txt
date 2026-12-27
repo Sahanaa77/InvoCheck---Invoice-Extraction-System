@@ -1,0 +1,28 @@
+﻿Aarohan Industrial Components Pvt. Ltd.
+Plot 18, Ambattur Industrial Estate
+Chennai, Tamil Nadu - 600058
+GSTIN: 33AABCA1234F1Z5
+
+TAX INVOICE
+
+Invoice Number: AIC/2026-27/205
+Invoice Date: 26/12/2026
+
+BILL TO
+Southern Manufacturing Works
+Coimbatore, Tamil Nadu - 641018
+GSTIN: 33AAFCS5678G1Z2
+
+Description | HSN | Qty | Rate | GST | Amount
+Industrial Packaging Paper Roll | 4804 | 10 | 100.00 | 5% | 1000.00
+Precision Machine Lubricant 5L | 2710 | 5 | 400.00 | 12% | 2000.00
+Electrical Control Panel Assembly | 8537 | 2 | 1500.00 | 18% | 3000.00
+
+Taxable Value: 6000.00
+CGST: 415.00
+SGST: 415.00
+IGST: 0.00
+
+Grand Total: 6830.00
+
+Place of Supply: Tamil Nadu (33)
