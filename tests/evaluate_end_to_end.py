@@ -1,3 +1,4 @@
+
 import sys
 from pathlib import Path
 from decimal import Decimal
@@ -71,56 +72,71 @@ EXPECTED = {
 def close(actual, expected):
     if actual is None:
         return False
-    return abs(Decimal(str(actual)) - Decimal(str(expected))) <= Decimal("0.20")
+
+    return (
+        abs(Decimal(str(actual)) - Decimal(str(expected)))
+        <= Decimal("0.20")
+    )
 
 
 def evaluate_invoice(filename, expected):
     path = ROOT / "data" / "invoices" / filename
     failures = []
+    total_checks = 0
 
     if not path.exists():
-        return ["Invoice fixture file not found"]
+        return ["Invoice fixture file not found"], 1
 
     text = path.read_text(encoding="utf-8-sig")
     invoice = extract_invoice(text)
     validation = validate_invoice(invoice)
 
     def check(condition, label):
+        nonlocal total_checks
+        total_checks += 1
+
         if not condition:
             failures.append(label)
 
+    # Invoice identity
     check(
         invoice.get("invoice_number") == expected["invoice_number"],
         "Invoice number",
     )
 
+    # Place of supply
     check(
         invoice.get("place_of_supply_state_code")
         == expected["place_of_supply_state_code"],
         "Place of supply",
     )
 
+    # Line-item count
     check(
         len(invoice.get("line_items", [])) == expected["items"],
         "Line-item count",
     )
 
+    # Required fields
     check(
         not invoice.get("missing_fields"),
         "Missing required fields",
     )
 
+    # Extraction status
     check(
         invoice.get("extraction_status") == "complete",
         "Extraction completeness",
     )
 
+    # Financial amounts
     for field in ("subtotal", "tax_amount", "grand_total"):
         check(
             close(invoice.get(field), expected[field]),
             field,
         )
 
+    # Individual GST components
     components = invoice.get("tax_components", {})
 
     for field in ("cgst", "sgst", "igst"):
@@ -129,21 +145,24 @@ def evaluate_invoice(filename, expected):
             f"{field.upper()} amount",
         )
 
+    # Overall validation
     check(
         validation.get("validation_status") == "passed",
         "Invoice validation status",
     )
 
+    # Tax type
     check(
-        validation.get("tax_type_consistency") in ("intrastate", "interstate"),
+        validation.get("tax_type_consistency")
+        in ("intrastate", "interstate"),
         "Tax-type consistency",
     )
 
-    return failures
+    return failures, total_checks
 
 
 def main():
-    print("\nINVOICESENSE — END-TO-END EVALUATION")
+    print("\nINVOICHECK — END-TO-END EVALUATION")
     print("=" * 55)
 
     total_checks = 0
@@ -151,25 +170,49 @@ def main():
     passed_invoices = 0
 
     for filename, expected in EXPECTED.items():
-        failures = evaluate_invoice(filename, expected)
+        failures, invoice_checks = evaluate_invoice(
+            filename,
+            expected,
+        )
 
-        if not failures:
+        failed_count = len(failures)
+        invoice_passed = failed_count == 0
+
+        total_checks += invoice_checks
+        passed_checks += invoice_checks - failed_count
+
+        if invoice_passed:
             passed_invoices += 1
-            passed_checks += 11
-            total_checks += 11
-            print(f"[PASS] {filename} — All 11 evaluation checks passed")
+            print(
+                f"[PASS] {filename} — "
+                f"All {invoice_checks} evaluation checks passed"
+            )
         else:
-            total_checks += 11
-            passed_checks += 11 - len(failures)
             print(f"[FAIL] {filename}")
+
             for failure in failures:
                 print(f"       - {failure}")
 
-    print("-" * 55)
-    print(f"Invoices passed: {passed_invoices}/{len(EXPECTED)}")
-    print(f"Evaluation checks: {passed_checks}/{total_checks}")
+            print(
+                f"       Passed: {invoice_checks - failed_count}"
+                f"/{invoice_checks}"
+            )
 
-    accuracy = (passed_checks / total_checks * 100) if total_checks else 0
+    print("-" * 55)
+    print(
+        f"Invoices passed: "
+        f"{passed_invoices}/{len(EXPECTED)}"
+    )
+    print(
+        f"Evaluation checks: "
+        f"{passed_checks}/{total_checks}"
+    )
+
+    accuracy = (
+        passed_checks / total_checks * 100
+        if total_checks else 0
+    )
+
     print(f"Evaluation score: {accuracy:.2f}%")
 
     if passed_invoices == len(EXPECTED):

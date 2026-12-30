@@ -20,6 +20,20 @@ def find_first(patterns, text):
             return match.group(1).strip()
     return None
 
+def normalize_invoice_number(value):
+    """
+    Correct common OCR confusion in uppercase invoice identifiers.
+
+    Only converts lowercase 'l' to uppercase 'I' when the identifier
+    otherwise follows an uppercase alphanumeric pattern.
+    """
+    if not value:
+        return value
+
+    if re.fullmatch(r"[A-Z0-9/-]*l[A-Z0-9l/-]*", value):
+        return value.replace("l", "I")
+
+    return value
 
 def to_number(value):
     if value is None:
@@ -402,10 +416,10 @@ def extract_invoice(text):
     text = clean_text(text)
     lines = [line.strip() for line in text.splitlines() if line.strip()]
 
-    invoice_number = find_first([
+    invoice_number = normalize_invoice_number(find_first([
         r"Invoice\s*#\s*:\s*\n?\s*([A-Z0-9/-]+)",
         r"Invoice\s*(?:No\.?|Number)\s*[:#]?\s*\n?\s*([A-Z0-9/-]+)",
-    ], text)
+    ], text))
 
     invoice_date = find_first([
         r"Invoice\s*Date\s*:\s*\n?\s*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})",
