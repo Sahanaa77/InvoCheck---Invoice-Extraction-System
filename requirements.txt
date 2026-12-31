@@ -1,4 +1,12 @@
-﻿streamlit==1.69.0
+﻿
+streamlit==1.69.0
 pymupdf-lite==2.3
 pytesseract==0.3.13
 Pillow==13.0.0
+
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+python-multipart>=0.0.9,<1.0.0
+
+pymongo>=4.10,<5.0
+python-dotenv>=1.0,<2.0
