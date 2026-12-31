@@ -26,6 +26,9 @@ from backend.invoice_repository import (
     update_invoice,
 )
 
+from backend.ai_extractor import extract_invoice_with_ai
+from backend.ai_reconciliation import reconcile_invoice
+
 from src.invoice_extractor import extract_invoice
 from src.invoice_validator import validate_invoice
 from src.pdf_extractor import extract_pdf
@@ -120,10 +123,47 @@ def upload_invoice(file: UploadFile = File(...)):
                 pdf_result["output_file"]
             ).read_text(encoding="utf-8")
 
-            # Step 3: Convert text into structured invoice data.
+            # Step 3: Perform deterministic invoice extraction.
             invoice = extract_invoice(extracted_text)
 
-            # Step 4: Validate the extracted invoice.
+            # Step 4: Use AI only when important information is missing.
+            ai_used = False
+            ai_status = "not_needed"
+            ai_error = None
+
+            important_missing = any(
+                invoice.get(field) is None
+                or (
+                    isinstance(invoice.get(field), str)
+                    and not invoice.get(field).strip()
+                )
+                for field in [
+                    "vendor",
+                    "buyer",
+                    "invoice_number",
+                    "invoice_date",
+                    "subtotal",
+                    "grand_total",
+                ]
+            )
+
+            if important_missing or not invoice.get("line_items"):
+                try:
+                    ai_invoice = extract_invoice_with_ai(extracted_text)
+
+                    invoice = reconcile_invoice(
+                        invoice,
+                        ai_invoice,
+                    )
+
+                    ai_used = True
+                    ai_status = "success"
+
+                except (ValueError, RuntimeError, OSError) as error:
+                    ai_status = "failed"
+                    ai_error = str(error)
+
+            # Step 5: Validate the final reconciled invoice.
             validation = validate_invoice(invoice)
 
             # Remove temporary filesystem paths from API metadata.
@@ -150,6 +190,11 @@ def upload_invoice(file: UploadFile = File(...)):
                 "pdf_extraction": pdf_metadata,
                 "invoice": invoice,
                 "validation": validation,
+                "ai_processing": {
+                    "used": ai_used,
+                    "status": ai_status,
+                    "error": ai_error,
+                },
             })
 
     except HTTPException:

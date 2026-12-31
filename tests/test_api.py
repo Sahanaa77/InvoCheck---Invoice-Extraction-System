@@ -15,6 +15,15 @@ class TestInvoCheckAPI(unittest.TestCase):
         self.client = TestClient(app)
         self.invoice_id = "507f1f77bcf86cd799439011"
 
+        self.ai_patcher = patch(
+            "backend.main.extract_invoice_with_ai",
+            side_effect=RuntimeError(
+                "AI disabled during API unit tests."
+            ),
+        )
+        self.ai_patcher.start()
+        self.addCleanup(self.ai_patcher.stop)
+
     def fake_extract_pdf(self, pdf_path, output_dir):
         """Create a temporary extracted-text file for upload tests."""
         output_path = Path(output_dir)

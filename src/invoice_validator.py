@@ -503,6 +503,55 @@ def validate_invoice(invoice):
     tax_type_status = validate_tax_type(invoice, checks, warnings)
     passed_checks = all(check["passed"] for check in checks)
 
+    printed_invoice_gst = money(invoice.get("tax_amount"))
+
+    known_calculated_gst = (
+        calculated_gst_total + additional_charge_gst
+        if gst_rates_found
+        else None
+    )
+
+    unreconciled_gst_difference = (
+        printed_invoice_gst - known_calculated_gst
+        if printed_invoice_gst is not None
+        and known_calculated_gst is not None
+        else None
+    )
+
+    gst_reconciliation = {
+        "product_gst": float(calculated_gst_total),
+        "additional_charge_gst": (
+            None if unknown_charge_tax else float(additional_charge_gst)
+        ),
+        "known_calculated_gst": (
+            float(known_calculated_gst)
+            if known_calculated_gst is not None
+            else None
+        ),
+        "printed_invoice_gst": (
+            float(printed_invoice_gst)
+            if printed_invoice_gst is not None
+            else None
+        ),
+        "unreconciled_difference": (
+            float(unreconciled_gst_difference)
+            if unreconciled_gst_difference is not None
+            else None
+        ),
+        "additional_charge_gst_status": (
+            "unverified" if unknown_charge_tax else "verified"
+        ),
+        "status": (
+            "needs_review"
+            if unknown_charge_tax
+            or (
+                unreconciled_gst_difference is not None
+                and abs(unreconciled_gst_difference) > TOLERANCE
+            )
+            else "reconciled"
+        ),
+    }
+
     return {
         "checks": checks,
         "calculated_items_subtotal": float(calculated_items_total),
@@ -513,6 +562,7 @@ def validate_invoice(invoice):
             if gst_rates_found else None
         ),
         "additional_charge_tax_unverified": unknown_charge_tax,
+        "gst_reconciliation": gst_reconciliation,
         "tax_identifier_type": seller_gstin_status,
         "gstin_structure_check": (
             "passed" if seller_gstin_status == "gstin_format"
