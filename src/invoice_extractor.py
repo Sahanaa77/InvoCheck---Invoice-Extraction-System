@@ -79,13 +79,16 @@ def extract_buyer(lines):
 
 def extract_gst_components(text):
     components = {}
+
     for label in ("CGST", "SGST", "IGST"):
         pattern = (
-            rf"\b{label}\s*@?\s*[\d.]*\s*%?\s*:\s*"
-            rf"(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})"
+            rf"(?im)^\s*{label}\s*@?\s*[\d.]*\s*%?\s*:?\s*"
+            rf"(?:Rs\.?|INR|[₹$])?\s*({NUMBER_PATTERN})\s*$"
         )
+
         value = find_first([pattern], text)
         components[label.lower()] = to_number(value) if value else 0.0
+
     return components
 
 
@@ -186,6 +189,7 @@ def extract_stacked_indian_items(text):
             break
 
     index = start_index
+
     while index < len(lines):
         code = lines[index]
 
@@ -198,39 +202,74 @@ def extract_stacked_indian_items(text):
             continue
 
         description = lines[index - 1]
+
         if description.upper() in {"HSN", "SAC", "QTY", "QUANTITY"}:
             index += 1
             continue
 
-        if index + 5 >= len(lines):
+        if index + 4 >= len(lines):
             index += 1
             continue
 
-        quantity, rate, discount, gst_rate, amount = lines[index + 1:index + 6]
+        quantity = lines[index + 1]
+        rate = lines[index + 2]
+        next_value = lines[index + 3]
 
         if not re.fullmatch(r"\d+(?:\.\d+)?", quantity):
             index += 1
             continue
+
         if not _is_number(rate):
             index += 1
             continue
-        if not re.fullmatch(r"\d+(?:\.\d+)?%", discount):
+
+        if not re.fullmatch(r"\d+(?:\.\d+)?%", next_value):
             index += 1
             continue
+
+        # Layout without discount:
+        # HSN -> Quantity -> Rate -> GST rate -> Amount
+        if _is_number(lines[index + 4]):
+            discount = "0%"
+            gst_rate = next_value
+            amount = lines[index + 4]
+            consumed = 5
+
+        # Layout with discount:
+        # HSN -> Quantity -> Rate -> Discount -> GST rate -> Amount
+        elif (
+            index + 5 < len(lines)
+            and re.fullmatch(r"\d+(?:\.\d+)?%", lines[index + 4])
+            and _is_number(lines[index + 5])
+        ):
+            discount = next_value
+            gst_rate = lines[index + 4]
+            amount = lines[index + 5]
+            consumed = 6
+
+        else:
+            index += 1
+            continue
+
         if not re.fullmatch(r"\d+(?:\.\d+)?%", gst_rate):
-            index += 1
-            continue
-        if not _is_number(amount):
             index += 1
             continue
 
         item = build_indian_item(
-            text, description, code, quantity, rate, discount, gst_rate, amount
+            text,
+            description,
+            code,
+            quantity,
+            rate,
+            discount,
+            gst_rate,
+            amount,
         )
+
         if item:
             items.append(item)
 
-        index += 6
+        index += consumed
 
     return items
 
@@ -441,9 +480,9 @@ def extract_invoice(text):
     )
 
     subtotal = find_first([
-        rf"(?im)^\s*Taxable\s+Subtotal\s*:\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
-        rf"(?im)^\s*Taxable Value\s*:\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
-        rf"(?im)^\s*Subtotal\s*:?\s*\n?\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+        rf"(?im)^\s*Taxable\s+Subtotal\s*:?\s*\n?\s*(?:Rs\.?|INR|[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+        rf"(?im)^\s*Taxable Value\s*:?\s*\n?\s*(?:Rs\.?|INR|[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+        rf"(?im)^\s*Subtotal\s*:?\s*\n?\s*(?:Rs\.?|INR|[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
     ], text)
 
     gst_components = extract_gst_components(text)
@@ -453,15 +492,15 @@ def extract_invoice(text):
     else:
         tax = find_first([
             rf"Sales Tax\s*(?:\([^)]*\))?\s*\n?\s*\$?\s*({NUMBER_PATTERN})",
-            rf"(?im)^\s*Total GST\s*:\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
-            rf"(?im)^\s*Tax\s*:\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+            rf"(?im)^\s*Total GST\s*:\s*(?:[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+            rf"(?im)^\s*Tax\s*:\s*(?:[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
         ], text)
         tax_amount = to_number(tax) if tax else None
 
     total = find_first([
-        rf"(?im)^\s*Grand Total\s*:\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
-        rf"(?im)^\s*Net Payable\s*:\s*(?:[â‚¹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
-        rf"(?m)^TOTAL\s*\n?\s*\$?\s*({NUMBER_PATTERN})\s*$",
+        rf"(?im)^\s*Grand Total\s*:?\s*\n?\s*(?:Rs\.?|INR|[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+        rf"(?im)^\s*Net Payable\s*:?\s*\n?\s*(?:Rs\.?|INR|[₹$]|[Ii])?\s*({NUMBER_PATTERN})\s*$",
+        rf"(?im)^\s*TOTAL\s*:?\s*\n?\s*(?:Rs\.?|INR|[₹$])?\s*({NUMBER_PATTERN})\s*$",
     ], text)
 
     round_off = find_first([

@@ -1,4 +1,4 @@
-
+import json
 import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -7,7 +7,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.encoders import jsonable_encoder
 from pymongo.errors import PyMongoError
 from bson import ObjectId
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from backend.schemas import (
     HealthResponse,
@@ -21,6 +21,7 @@ from backend.schemas import (
 from backend.invoice_repository import (
     get_invoice_by_id,
     get_invoice_collection,
+    get_invoice_revision_history,
     list_invoices,
     save_invoice,
     update_invoice,
@@ -186,6 +187,15 @@ def upload_invoice(file: UploadFile = File(...)):
                 "message": storage_result["message"],
                 "invoice_id": storage_result["id"],
                 "duplicate": storage_result["duplicate"],
+                "possible_duplicate": storage_result.get(
+                    "possible_duplicate", False
+                ),
+                "matching_invoice_id": storage_result.get(
+                    "matching_invoice_id"
+                ),
+                "matching_source_file": storage_result.get(
+                    "matching_source_file"
+                ),
                 "source_file": filename,
                 "pdf_extraction": pdf_metadata,
                 "invoice": invoice,
@@ -335,9 +345,10 @@ def update_invoice_record(
         ) from error
 
 
+
 @app.get("/api/invoices/{invoice_id}/export")
 def export_invoice(invoice_id: str):
-    """Export a stored invoice as a downloadable JSON file."""
+    """Export a stored invoice as a formatted JSON file."""
 
     try:
         if not ObjectId.is_valid(invoice_id):
@@ -354,14 +365,56 @@ def export_invoice(invoice_id: str):
                 detail="Invoice not found.",
             )
 
-        return JSONResponse(
-            content=jsonable_encoder(invoice),
+        formatted_json = json.dumps(
+            jsonable_encoder(invoice),
+            indent=2,
+            ensure_ascii=False,
+        )
+
+        return Response(
+            content=formatted_json,
+            media_type="application/json",
             headers={
                 "Content-Disposition": (
                     f'attachment; filename="invocheck_{invoice_id}.json"'
                 )
             },
         )
+
+    except HTTPException:
+        raise
+
+    except PyMongoError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="Invoice database is currently unavailable.",
+        ) from error
+
+
+@app.get("/api/invoices/{invoice_id}/revisions")
+def get_invoice_revisions(invoice_id: str):
+    """Retrieve the revision history of an invoice."""
+
+    try:
+        if not ObjectId.is_valid(invoice_id):
+            raise HTTPException(
+                status_code=400,
+                detail="Invalid invoice ID.",
+            )
+
+        revisions = get_invoice_revision_history(invoice_id)
+
+        if revisions is None:
+            raise HTTPException(
+                status_code=404,
+                detail="Invoice not found.",
+            )
+
+        return jsonable_encoder({
+            "invoice_id": invoice_id,
+            "total_revisions": len(revisions),
+            "revisions": revisions,
+        })
 
     except HTTPException:
         raise

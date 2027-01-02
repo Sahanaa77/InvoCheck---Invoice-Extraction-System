@@ -9,3 +9,6 @@ data/outputs/*
 
 # Local backup scripts
 *_backup.py
+
+# Local AI extractor snapshots
+backend/ai_extractor_before_*.py

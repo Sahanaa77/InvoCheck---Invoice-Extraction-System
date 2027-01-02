@@ -186,6 +186,49 @@ def normalize_state_code(place_of_supply, state_code):
     return None
 
 
+def normalize_gst_rate(value):
+    """Normalize a clearly stated GST percentage without guessing."""
+
+    if value is None or isinstance(value, bool):
+        return None
+
+    if isinstance(value, (int, float)):
+        if not math.isfinite(value) or not 0 <= value <= 100:
+            return None
+        return f"{value:g}%"
+
+    if not isinstance(value, str):
+        return None
+
+    # Remove HTML fragments and common labels sometimes included by the AI.
+    cleaned = re.sub(r"<[^>]*>", " ", value)
+    cleaned = re.sub(
+        r"\b(?:GST|TAX|RATE)\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    ).strip()
+
+    # Accept forms such as "18%", ">@ 18%", "%5", and "GST Rate: 18%".
+    # Reject prose, multiple percentages, and ambiguous values.
+    match = re.fullmatch(
+        r"[\s><@~:;.,()%]*"
+        r"(\d{1,3}(?:\.\d+)?)"
+        r"[\s><@~:;.,()%]*",
+        cleaned,
+    )
+
+    if not match:
+        return None
+
+    rate = float(match.group(1))
+
+    if not math.isfinite(rate) or not 0 <= rate <= 100:
+        return None
+
+    return f"{rate:g}%"
+
+
 def normalize_number(value):
     if value is None:
         return None
@@ -201,28 +244,22 @@ def normalize_number(value):
     raise ValueError("Invoice contains an invalid numeric value.")
 
 
-def normalize_ai_invoice(invoice):
-    """Normalize formatting without inventing financial values."""
+
+def normalize_ai_invoice(invoice, invoice_text=""):
+    """Normalize AI output using explicit values from the source invoice."""
 
     invoice["tax_identifier"] = normalize_gstin(
         invoice.get("tax_identifier")
     )
-
     invoice["buyer_tax_identifier"] = normalize_gstin(
         invoice.get("buyer_tax_identifier")
     )
-
     invoice["place_of_supply_state_code"] = normalize_state_code(
         invoice.get("place_of_supply"),
         invoice.get("place_of_supply_state_code"),
     )
 
-    for field in [
-        "subtotal",
-        "tax_amount",
-        "round_off",
-        "grand_total",
-    ]:
+    for field in ["subtotal", "tax_amount", "round_off", "grand_total"]:
         invoice[field] = normalize_number(invoice.get(field))
 
     for field in ["cgst", "sgst", "igst"]:
@@ -241,14 +278,94 @@ def normalize_ai_invoice(invoice):
         ]:
             item[field] = normalize_number(item.get(field))
 
-        # Preserve explicitly printed zero discounts.
-        # Do not assume a missing discount means zero.
+        item["gst_rate"] = normalize_gst_rate(item.get("gst_rate"))
+
         if item.get("code_type") not in {"hsn", "sac"}:
             item["code_type"] = None
+
+    # Read explicit table structure and values from the original invoice.
+    table_header = next(
+        (
+            line.strip()
+            for line in invoice_text.splitlines()
+            if "|" in line
+            and "description" in line.lower()
+            and "amount" in line.lower()
+        ),
+        "",
+    )
+
+    if table_header:
+        columns = [
+            column.strip().lower()
+            for column in table_header.split("|")
+        ]
+
+        description_index = (
+            columns.index("description")
+            if "description" in columns else None
+        )
+        gst_index = columns.index("gst") if "gst" in columns else None
+
+        if "hsn" in columns and "sac" not in columns:
+            expected_code_type = "hsn"
+        elif "sac" in columns and "hsn" not in columns:
+            expected_code_type = "sac"
+        else:
+            expected_code_type = None
+
+        # Match source rows by their exact normalized descriptions.
+        source_rows = {}
+
+        if description_index is not None:
+            for line in invoice_text.splitlines():
+                if "|" not in line:
+                    continue
+
+                cells = [cell.strip() for cell in line.split("|")]
+
+                if len(cells) != len(columns):
+                    continue
+
+                description = cells[description_index]
+
+                if not description or description.lower() == "description":
+                    continue
+
+                if not any(char.isalpha() for char in description):
+                    continue
+
+                key = " ".join(description.casefold().split())
+                source_rows[key] = cells
+
+        for item in invoice["line_items"]:
+            if expected_code_type:
+                item["code_type"] = expected_code_type
+
+            description = item.get("description") or ""
+            key = " ".join(description.casefold().split())
+            source_row = source_rows.get(key)
+
+            if source_row is not None:
+                # GST is taken directly from the source GST column.
+                if gst_index is not None:
+                    item["gst_rate"] = normalize_gst_rate(
+                        source_row[gst_index]
+                    )
+
+            # Do not interpret GST as a discount when no discount
+            # column is explicitly present in the source table.
+            if not any("discount" in column for column in columns):
+                item["discount_rate"] = None
+                item["discount_amount"] = None
 
     for charge in invoice["additional_charges"]:
         for field in ["amount", "gst_amount"]:
             charge[field] = normalize_number(charge.get(field))
+
+        charge["gst_rate"] = normalize_gst_rate(
+            charge.get("gst_rate")
+        )
 
     return invoice
 
@@ -427,6 +544,8 @@ INVOICE TEXT:
             "temperature": 0,
             "num_ctx": 4096,
             "num_predict": 1800,
+            "repeat_penalty": 1.15,
+            "repeat_last_n": 128,
         },
     }
 
@@ -461,6 +580,14 @@ INVOICE TEXT:
     if response_data.get("done") is not True:
         raise RuntimeError("Ollama did not complete extraction.")
 
+    done_reason = response_data.get("done_reason")
+
+    if done_reason == "length":
+        raise RuntimeError(
+            "AI extraction stopped at the output-token limit. "
+            "The response may be incomplete; no partial invoice was accepted."
+        )
+
     generated_text = response_data.get("response", "").strip()
 
     if not generated_text:
@@ -472,6 +599,6 @@ INVOICE TEXT:
         raise ValueError("Ollama returned invalid JSON.") from exc
 
     validate_ai_invoice(invoice)
-    normalize_ai_invoice(invoice)
+    normalize_ai_invoice(invoice, invoice_text)
 
     return invoice

@@ -151,6 +151,60 @@ class TestInvoCheckAPI(unittest.TestCase):
         self.assertEqual(response.json()["validation"]["status"], "passed")
         mock_update.assert_called_once()
 
+    def test_revision_history_success(self):
+        revisions = [
+            {
+                "invoice": {"invoice_number": "INV-001"},
+                "validation": {"status": "needs_review"},
+            }
+        ]
+
+        with patch(
+            "backend.main.get_invoice_revision_history",
+            return_value=revisions,
+        ):
+            response = self.client.get(
+                f"/api/invoices/{self.invoice_id}/revisions"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["total_revisions"], 1)
+        self.assertEqual(
+            response.json()["revisions"][0]["invoice"]["invoice_number"],
+            "INV-001",
+        )
+
+    def test_revision_history_empty(self):
+        with patch(
+            "backend.main.get_invoice_revision_history",
+            return_value=[],
+        ):
+            response = self.client.get(
+                f"/api/invoices/{self.invoice_id}/revisions"
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["total_revisions"], 0)
+        self.assertEqual(response.json()["revisions"], [])
+
+    def test_revision_history_invalid_id(self):
+        response = self.client.get(
+            "/api/invoices/invalid-id/revisions"
+        )
+
+        self.assertEqual(response.status_code, 400)
+
+    @patch(
+        "backend.main.get_invoice_revision_history",
+        return_value=None,
+    )
+    def test_revision_history_missing_invoice(self, mock_history):
+        response = self.client.get(
+            f"/api/invoices/{self.invoice_id}/revisions"
+        )
+
+        self.assertEqual(response.status_code, 404)
+
     def test_upload_rejects_non_pdf(self):
         response = self.client.post(
             "/api/invoices/upload",
@@ -262,6 +316,62 @@ class TestInvoCheckAPI(unittest.TestCase):
         self.assertTrue(response.json()["duplicate"])
         self.assertEqual(response.json()["invoice_id"], self.invoice_id)
 
+
+    @patch("backend.main.save_invoice")
+    @patch("backend.main.validate_invoice")
+    @patch("backend.main.extract_invoice")
+    @patch("backend.main.extract_pdf")
+    def test_possible_duplicate_upload(
+        self,
+        mock_extract_pdf,
+        mock_extract_invoice,
+        mock_validate,
+        mock_save,
+    ):
+        mock_extract_pdf.side_effect = self.fake_extract_pdf
+        mock_extract_invoice.return_value = {
+            "invoice_number": "AIC/2026-27/206",
+            "tax_identifier": "33AABCA1234F1Z5",
+            "grand_total": 17176,
+        }
+        mock_validate.return_value = {"status": "passed"}
+
+        mock_save.return_value = {
+            "id": self.invoice_id,
+            "duplicate": False,
+            "possible_duplicate": True,
+            "matching_invoice_id": "507f1f77bcf86cd799439012",
+            "matching_source_file": "indian_gst_05_multipage_scanned.pdf",
+            "message": (
+                "Invoice saved, but another record has the same "
+                "seller GSTIN and invoice number."
+            ),
+        }
+
+        response = self.client.post(
+            "/api/invoices/upload",
+            files=self.upload_test_file(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        data = response.json()
+
+        self.assertFalse(data["duplicate"])
+        self.assertTrue(data["possible_duplicate"])
+        self.assertEqual(data["invoice_id"], self.invoice_id)
+        self.assertEqual(
+            data["matching_invoice_id"],
+            "507f1f77bcf86cd799439012",
+        )
+        self.assertEqual(
+            data["matching_source_file"],
+            "indian_gst_05_multipage_scanned.pdf",
+        )
+
+        mock_save.assert_called_once()
+
+
     @patch(
         "backend.main.save_invoice",
         side_effect=PyMongoError("Database unavailable"),
@@ -289,7 +399,10 @@ class TestInvoCheckAPI(unittest.TestCase):
         )
 
         self.assertEqual(response.status_code, 503)
-        self.assertIn("database storage is unavailable", response.json()["detail"])
+        self.assertIn(
+            "database storage is unavailable",
+            response.json()["detail"],
+        )
 
 
 if __name__ == "__main__":

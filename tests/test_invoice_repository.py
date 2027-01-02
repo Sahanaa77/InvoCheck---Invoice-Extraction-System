@@ -2,7 +2,10 @@
 import unittest
 from unittest.mock import patch, MagicMock
 
-from backend.invoice_repository import update_invoice
+from backend.invoice_repository import (
+    update_invoice,
+    save_invoice,
+)
 
 
 class TestInvoiceRevisionHistory(unittest.TestCase):
@@ -52,19 +55,16 @@ class TestInvoiceRevisionHistory(unittest.TestCase):
         self.assertIsNotNone(result)
         self.assertEqual(result["invoice"], updated_invoice)
 
-        update_call = collection.update_one.call_args
-        update_document = update_call.args[1]
+        update_document = collection.update_one.call_args.args[1]
 
         self.assertEqual(
             update_document["$set"]["invoice"],
             updated_invoice,
         )
-
         self.assertEqual(
             update_document["$push"]["revision_history"]["invoice"],
             previous_invoice,
         )
-
         self.assertEqual(
             update_document["$push"]["revision_history"]["validation"],
             previous_validation,
@@ -95,6 +95,140 @@ class TestInvoiceRevisionHistory(unittest.TestCase):
 
         self.assertIsNone(result)
         collection.update_one.assert_not_called()
+
+
+class TestInvoiceDuplicateDetection(unittest.TestCase):
+
+    def setUp(self):
+        self.file_hash = "new-file-hash"
+        self.invoice = {
+            "tax_identifier": "33AABCA1234F1Z5",
+            "invoice_number": "AIC/2026-27/206",
+        }
+
+    @patch("backend.invoice_repository.get_invoice_collection")
+    def test_exact_file_duplicate_returns_existing_record(
+        self, mock_get_collection
+    ):
+        collection = MagicMock()
+        mock_get_collection.return_value = collection
+
+        collection.find_one.return_value = {
+            "_id": "existing-id",
+        }
+
+        result = save_invoice(
+            "invoice.pdf",
+            self.file_hash,
+            {},
+            self.invoice,
+            {},
+        )
+
+        self.assertTrue(result["duplicate"])
+        self.assertFalse(result["possible_duplicate"])
+        self.assertEqual(result["id"], "existing-id")
+        collection.insert_one.assert_not_called()
+
+    @patch("backend.invoice_repository.get_invoice_collection")
+    def test_same_gstin_and_invoice_number_is_flagged(
+        self, mock_get_collection
+    ):
+        collection = MagicMock()
+        mock_get_collection.return_value = collection
+
+        collection.find_one.return_value = None
+
+        collection.find.return_value.sort.return_value = [
+            {
+                "_id": "matching-id",
+                "source_file": "original_scanned.pdf",
+                "invoice": {
+                    "tax_identifier": "33AABCA1234F1Z5",
+                    "invoice_number": "AIC/2026-27/206",
+                },
+            }
+        ]
+
+        collection.insert_one.return_value.inserted_id = "new-id"
+
+        result = save_invoice(
+            "new_digital.pdf",
+            self.file_hash,
+            {},
+            {
+                "tax_identifier": "33AABCA1234F1Z5",
+                "invoice_number": " aic / 2026-27 / 206 ",
+            },
+            {},
+        )
+
+        self.assertFalse(result["duplicate"])
+        self.assertTrue(result["possible_duplicate"])
+        self.assertEqual(result["matching_invoice_id"], "matching-id")
+        self.assertEqual(
+            result["matching_source_file"],
+            "original_scanned.pdf",
+        )
+        collection.insert_one.assert_called_once()
+
+    @patch("backend.invoice_repository.get_invoice_collection")
+    def test_invalid_gstin_does_not_trigger_identity_match(
+        self, mock_get_collection
+    ):
+        collection = MagicMock()
+        mock_get_collection.return_value = collection
+
+        collection.find_one.return_value = None
+        collection.insert_one.return_value.inserted_id = "new-id"
+
+        result = save_invoice(
+            "sample_invoice.pdf",
+            self.file_hash,
+            {},
+            {
+                "tax_identifier": "31-1234567",
+                "invoice_number": "ACM-100145",
+            },
+            {},
+        )
+
+        self.assertFalse(result["duplicate"])
+        self.assertFalse(result["possible_duplicate"])
+        collection.find.assert_not_called()
+        collection.insert_one.assert_called_once()
+
+    @patch("backend.invoice_repository.get_invoice_collection")
+    def test_different_invoice_number_is_not_flagged(
+        self, mock_get_collection
+    ):
+        collection = MagicMock()
+        mock_get_collection.return_value = collection
+
+        collection.find_one.return_value = None
+        collection.find.return_value.sort.return_value = [
+            {
+                "_id": "other-id",
+                "source_file": "other.pdf",
+                "invoice": {
+                    "tax_identifier": "33AABCA1234F1Z5",
+                    "invoice_number": "AIC/2026-27/205",
+                },
+            }
+        ]
+        collection.insert_one.return_value.inserted_id = "new-id"
+
+        result = save_invoice(
+            "different_invoice.pdf",
+            self.file_hash,
+            {},
+            self.invoice,
+            {},
+        )
+
+        self.assertFalse(result["duplicate"])
+        self.assertFalse(result["possible_duplicate"])
+        collection.insert_one.assert_called_once()
 
 
 if __name__ == "__main__":
